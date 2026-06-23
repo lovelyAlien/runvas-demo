@@ -7,7 +7,7 @@ const KAKAO_APP_KEY = process.env.EXPO_PUBLIC_KAKAO_APP_KEY ?? '';
 
 export interface KakaoMapViewRef {
   moveToLocation: (coord: Coordinate) => void;
-  addWaypoint: (coord: Coordinate) => void;       // 마커만 추가
+  addWaypoint: (coord: Coordinate, index: number) => void; // 마커만 추가
   addRouteSegment: (coords: Coordinate[]) => void; // 실제 경로 폴리라인 추가
   undoLast: () => void;
   clearMap: () => void;
@@ -27,6 +27,70 @@ function buildMapHtml(appKey: string): string {
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body, #map { width: 100%; height: 100%; }
+    .current-location-pin {
+      position: relative;
+      width: 28px;
+      height: 28px;
+      border-radius: 50% 50% 50% 0;
+      background: #2563EB;
+      border: 3px solid #FFFFFF;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
+      transform: rotate(-45deg);
+    }
+    .current-location-pin::after {
+      content: '';
+      position: absolute;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      left: 7px;
+      top: 7px;
+    }
+    .current-location-label {
+      position: absolute;
+      top: 26px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 3px 7px;
+      border-radius: 999px;
+      background: rgba(17, 24, 39, 0.82);
+      color: #FFFFFF;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .current-location-wrapper {
+      position: relative;
+      width: 64px;
+      height: 48px;
+      display: flex;
+      justify-content: center;
+      pointer-events: none;
+    }
+    .waypoint-pin {
+      width: 32px;
+      height: 32px;
+      border-radius: 50% 50% 50% 0;
+      border: 3px solid #fff;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+      transform: rotate(-45deg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .waypoint-pin.start { background: #16a34a; }
+    .waypoint-pin.mid   { background: #2563EB; }
+    .waypoint-pin.end   { background: #dc2626; }
+    .waypoint-pin .num {
+      transform: rotate(45deg);
+      color: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-size: 13px;
+      font-weight: 800;
+      line-height: 1;
+    }
   </style>
 </head>
 <body>
@@ -37,6 +101,7 @@ function buildMapHtml(appKey: string): string {
   <script>
     var map;
     var waypointMarkers = []; // 사용자가 탭한 마커
+    var currentLocationOverlay; // 현재 위치 표시용 핀
     var segmentPolylines = []; // 각 구간별 폴리라인
     var routePolyline;         // 전체 경로 폴리라인
 
@@ -70,10 +135,16 @@ function buildMapHtml(appKey: string): string {
       var msg = JSON.parse(data);
 
       if (msg.type === 'ADD_WAYPOINT') {
-        // 웨이포인트 마커 추가
         var latlng = new kakao.maps.LatLng(msg.latitude, msg.longitude);
-        var marker = new kakao.maps.Marker({ position: latlng, map: map });
-        waypointMarkers.push(marker);
+        var idx = msg.index; // 1-based
+        var colorClass = idx === 1 ? 'start' : 'mid';
+        var overlay = new kakao.maps.CustomOverlay({
+          position: latlng,
+          yAnchor: 1,
+          content: '<div class="waypoint-pin ' + colorClass + '"><span class="num">' + idx + '</span></div>'
+        });
+        overlay.setMap(map);
+        waypointMarkers.push(overlay);
 
       } else if (msg.type === 'ADD_ROUTE_SEGMENT') {
         // T-MAP에서 받은 상세 경로 좌표로 폴리라인 추가
@@ -108,8 +179,20 @@ function buildMapHtml(appKey: string): string {
         segmentPolylines = [];
 
       } else if (msg.type === 'MOVE_TO') {
-        map.setCenter(new kakao.maps.LatLng(msg.latitude, msg.longitude));
+        var currentLatLng = new kakao.maps.LatLng(msg.latitude, msg.longitude);
+        map.setCenter(currentLatLng);
         map.setLevel(3);
+
+        if (currentLocationOverlay) {
+          currentLocationOverlay.setMap(null);
+        }
+
+        currentLocationOverlay = new kakao.maps.CustomOverlay({
+          position: currentLatLng,
+          yAnchor: 1,
+          content: '<div class="current-location-wrapper"><div class="current-location-pin"></div><div class="current-location-label">내 위치</div></div>'
+        });
+        currentLocationOverlay.setMap(map);
       }
     }
 
@@ -133,8 +216,8 @@ const KakaoMapView = forwardRef<KakaoMapViewRef, Props>(
       moveToLocation: (coord: Coordinate) => {
         postMessage({ type: 'MOVE_TO', ...coord });
       },
-      addWaypoint: (coord: Coordinate) => {
-        postMessage({ type: 'ADD_WAYPOINT', ...coord });
+      addWaypoint: (coord: Coordinate, index: number) => {
+        postMessage({ type: 'ADD_WAYPOINT', ...coord, index });
       },
       addRouteSegment: (coords: Coordinate[]) => {
         postMessage({ type: 'ADD_ROUTE_SEGMENT', coords });

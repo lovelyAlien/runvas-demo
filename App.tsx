@@ -43,7 +43,7 @@ export default function App() {
       // 첫 번째 포인트: 마커만 추가
       if (waypoints.length === 0) {
         addFirstPoint(coord);
-        mapRef.current?.addWaypoint(coord);
+        mapRef.current?.addWaypoint(coord, 1);
         return;
       }
 
@@ -53,7 +53,7 @@ export default function App() {
       try {
         const segmentCoords = await fetchPedestrianRoute(prevWaypoint, coord);
         addSegment(coord, segmentCoords);
-        mapRef.current?.addWaypoint(coord);
+        mapRef.current?.addWaypoint(coord, waypoints.length + 1);
         mapRef.current?.addRouteSegment(segmentCoords);
       } finally {
         setIsRouting(false);
